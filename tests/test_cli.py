@@ -5,12 +5,14 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import rasterio
 from PIL import Image
 
 import earthlapse.cli as cli
 import earthlapse.pipeline as pipeline
 from earthlapse.cache import Cache, make_key
 from earthlapse.composite import Composite, Water
+from earthlapse.grid import Grid
 from earthlapse.place import Area, PlaceSearchFailed
 from earthlapse.timelapse import YearFrame
 
@@ -164,6 +166,42 @@ def test_no_watermark_reaches_every_picture_and_the_name_is_on_otherwise(monkeyp
     seen.clear()
     assert run(monkeypatch, tmp_path, argv + ["--no-watermark"])[0] == 0
     assert seen == [("frame", False)] * 4 + [("sheet", False)]
+
+
+def test_geotiffs_keep_the_grid_and_pixels_without_the_bars(monkeypatch, tmp_path):
+    grid = Grid(32633, 420000.0, 5800000.0, 20.0, 96, 64)
+    monkeypatch.setattr(pipeline, "make_grid", lambda area: grid)
+
+    def picture(year, band, missing_row):
+        image = np.full((3, grid.height, grid.width), 10, dtype=np.uint8)
+        image[band, :, 1:] = 180  # the first column will turn black, but a pass saw it
+        image[:, missing_row] = 0
+        return YearFrame(year, Composite(image, 3, 1.0, 0.0, 0.0))
+
+    frames = [picture(2022, 0, 1), YearFrame(2023), picture(2024, 2, 2)]
+    monkeypatch.setattr(pipeline, "build_years", lambda *a, **k: frames)
+    folder = tmp_path / "maps" / "years"
+    out = tmp_path / "movie.gif"
+    argv = [
+        "timelapse", "Test Place", "--center", "52.4,13.8", "--months", "6-8", "--from", "2022", "--to", "2024",
+        "--width", "64", "--out", str(out), "--frames-dir", str(tmp_path), "--geotiff-dir", str(folder),
+    ]
+    assert cli.main(argv) == 0
+    assert out.exists()
+    assert sorted(p.name for p in folder.iterdir()) == ["test-place_2022.tif", "test-place_2024.tif"]
+    for year, band, missing_row in [(2022, 0, 1), (2024, 2, 2)]:
+        assert (tmp_path / f"test-place_{year}.png").exists()
+        with rasterio.open(folder / f"test-place_{year}.tif") as tif:
+            assert tif.dtypes == ("uint8", "uint8", "uint8")
+            assert tif.crs == grid.crs and tif.transform == grid.transform
+            assert tif.tags()["TIFFTAG_COPYRIGHT"] == f"Contains modified Copernicus Sentinel data {year}"
+            rgb = np.zeros((3, grid.height, grid.width), dtype=np.uint8)
+            rgb[band, :, 1:] = 255
+            rgb[:, missing_row] = 0
+            np.testing.assert_array_equal(tif.read(), rgb)
+            valid = np.ones((grid.height, grid.width), dtype=bool)
+            valid[missing_row] = False
+            np.testing.assert_array_equal(tif.dataset_mask() > 0, valid)
 
 
 def test_a_quoted_tilde_still_means_the_home_folder(monkeypatch, tmp_path):

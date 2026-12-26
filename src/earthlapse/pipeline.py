@@ -15,6 +15,7 @@ from datetime import date
 from pathlib import Path
 
 import numpy as np
+import rasterio
 from PIL import Image
 
 from .cache import Cache
@@ -229,6 +230,17 @@ def water_report(result: Result) -> list[str]:
     return lines
 
 
+def _save_geotiff(path: Path, grid: Grid, rgb: np.ndarray, valid: np.ndarray, year: int) -> None:
+    """Keep the coverage mask in the file, since a pixel we saw can also turn black after stretching."""
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=True), rasterio.open(
+        path, "w", driver="GTiff", width=grid.width, height=grid.height, count=3, dtype="uint8",
+        crs=grid.crs, transform=grid.transform, photometric="RGB", compress="deflate",
+    ) as tif:
+        tif.write(rgb.transpose(2, 0, 1))
+        tif.write_mask(valid)
+        tif.update_tags(TIFFTAG_COPYRIGHT=credit(year, year))
+
+
 def make_timelapse(
     plan: Plan,
     cache: Cache,
@@ -239,6 +251,7 @@ def make_timelapse(
     width: int = 720,
     max_passes: int = 6,
     frames_dir: Path | None = None,
+    geotiff_dir: Path | None = None,
     progress: Progress | None = None,
     water: bool = False,
     watermark: bool = True,
@@ -288,6 +301,9 @@ def make_timelapse(
     for frame, picture, valid in zip(usable, clean, valids):
         rgb = apply_stretch(picture, white, valid)
         pictures.append(rgb)
+        if geotiff_dir:
+            geotiff_dir.mkdir(parents=True, exist_ok=True)
+            _save_geotiff(geotiff_dir / f"{slugify(label)}_{frame.year}.tif", plan.grid, rgb, valid, frame.year)
         if frames_dir:
             frames_dir.mkdir(parents=True, exist_ok=True)
             full = annotate(rgb, label, frame.year, season, resolution, watermark=watermark)

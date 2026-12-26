@@ -133,6 +133,7 @@ Committing it starts the first run, which takes about a minute. Then move the pi
 earthlapse timelapse "Gigafactory Texas"                          # a place name, looked up in OpenStreetMap
 earthlapse timelapse --center 18.99,73.07 --size 8km              # a point and a box size
 earthlapse timelapse --bbox 73.02,18.95,73.12,19.03 --months 1-4  # an exact box, January to April
+earthlapse timelapse "Lake Mead" --geotiff-dir years              # one map per year for QGIS
 ```
 
 | Option | What it does |
@@ -145,6 +146,7 @@ earthlapse timelapse --bbox 73.02,18.95,73.12,19.03 --months 1-4  # an exact box
 | `--width` | Width of the animation in pixels. Default: 720. |
 | `--seconds` | Seconds per year, for example `--seconds 1.5`. Defaults to 0.8 for GIF and WebP, 0.9 for MP4. The last year stays longer. New, [not in 0.1.6](#newest-version). |
 | `--frames-dir` | Also save every year as a full-size PNG. |
+| `--geotiff-dir` | Also save each year as a full-size GeoTIFF without labels or bars. A mask shows which pixels no pass covered. The credit is in the file's tags. New, [not in 0.1.6](#newest-version). |
 | `--sheet` | Also save every year side by side in one picture (`.jpg` or `.png`). |
 | `--no-watermark` | Leave out the small "earthlapse" at the right of the bar above each picture. The data credit stays. |
 | `--water` | Also measure the open water in the area each year, in km². Downloads two more bands per pass, about a third more for an 8 km area. See [Water](#water). |
